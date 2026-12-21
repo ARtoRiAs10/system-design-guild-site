@@ -1,0 +1,163 @@
+/* System Design Guild curriculum: 10 modules, 30 lessons, 60+ checkpoint quizzes. */
+export const MODULES = [
+  {
+    id: 'foundations',
+    title: 'Foundations & Estimation',
+    tagline: 'Requirements, back-of-envelope math, latency and availability.',
+    icon: '🧭',
+    level: 'Core',
+    lessons: [
+      {
+        id: 'requirements',
+        title: 'Requirements, scope and constraints',
+        minutes: 12,
+        oneLiner: 'A great design starts with the right questions, not boxes on a diagram.',
+        objectives: ['Turn vague prompts into functional and non-functional requirements', 'Scope explicitly and state assumptions', 'Spot the requirements that drive architecture'],
+        sections: [
+          { h: 'Clarify before you design', body: ['Every system design interview begins with ambiguity. Functional requirements describe what the system does (shorten URLs, post a tweet, place an order). Non-functional requirements describe how well it must do it: scale, latency, availability, durability, consistency, security and cost.', 'Convert vague words into numbers: "fast" becomes "p95 < 150 ms"; "many users" becomes "200M DAU"; "never lose data" becomes "RPO = 0 for committed writes". State assumptions out loud and write them down so you can revisit them.'] },
+          { h: 'Find the architectural drivers', body: ['Most requirements are solved by standard building blocks. A few are architectural drivers: read/write ratio, payload size, consistency requirements, traffic shape (spiky vs steady), geo-distribution, retention and budget.', 'Example: a URL shortener is write-light and read-heavy with tiny payloads, so caching and a fast KV lookup dominate. A payment ledger is write-heavy with strict correctness, so idempotency, transactions and audit logs dominate.'] },
+        ],
+        tradeoffs: {
+          headers: ['Decision', 'Prefer A when', 'Prefer B when'],
+          rows: [
+            ['Strong vs eventual consistency', 'Money, inventory, uniqueness constraints', 'Feeds, counters, analytics, search indexes'],
+            ['Monolith vs microservices', 'Small team, unclear boundaries, early stage', 'Independent scaling, many teams, strict ownership'],
+            ['Managed vs self-hosted', 'Small team, speed, commodity workload', 'Special hardware, cost at extreme scale, regulatory control'],
+          ],
+        },
+        pitfalls: ['Jumping to "Kafka + microservices" before knowing the read/write mix.', 'Ignoring non-functional requirements until the end.'],
+        interviewLens: 'Spend the first 5 minutes on requirements and scope. Explicitly park out-of-scope features so the interviewer knows the boundary.',
+        takeaways: ['Requirements are the constraints of the optimization problem.', 'Quantify NFRs and name the 1–2 architectural drivers.'],
+        quiz: [
+          { q: 'A prompt says "design a system for millions of users". What is the best first response?', options: ['Start drawing load balancers and databases', 'Ask for DAU, read/write ratio, payload size, latency and consistency needs', 'Choose Cassandra because it scales', 'Estimate cloud cost first'], answer: 1, explain: 'Numbers determine architecture. "Millions" could mean 1M reads/day or 1M writes/second; those designs are completely different.' },
+          { q: 'Which requirement most strongly pushes a design toward strong consistency?', options: ['Users upload large videos', 'A financial ledger must never double-spend', 'The homepage feed is personalized', 'Analytics dashboards update hourly'], answer: 1, explain: 'Money movement requires linearizable/transactional correctness; feeds, analytics and media can tolerate asynchronous propagation.' },
+          { q: 'Which is an architectural driver for a URL shortener?', options: ['Heavy video transcoding', 'Extremely read-heavy traffic with small payloads', 'Complex relational joins across 40 tables', 'Strict global write ordering'], answer: 1, explain: 'Reads outnumber writes and payloads are tiny, so caching + fast key lookup are the primary design concerns.' },
+        ],
+      },
+      {
+        id: 'estimation',
+        title: 'Back-of-envelope estimation',
+        minutes: 14,
+        oneLiner: 'Rough math beats precise hand-waving: estimate QPS, storage, bandwidth and machines.',
+        objectives: ['Use powers of two and latency numbers', 'Compute QPS, storage, bandwidth and server counts', 'Sanity-check estimates against real systems'],
+        sections: [
+          { h: 'The estimation toolkit', body: ['Memorize a small set of anchors: 1 day ≈ 86,400 s (round to 100k), 1M = 10^6, 1 GB = 10^9 bytes, 1 TB = 10^12 bytes. Latency anchors: L1 cache ~1 ns, memory ~100 ns, SSD random read ~100 µs, disk seek ~10 ms, same-region round trip ~0.5 ms, cross-continent ~100–150 ms.', 'Method: (1) write assumptions; (2) compute average QPS = users × actions/day ÷ 86,400; (3) multiply by a peak factor (2–5×) for capacity planning; (4) derive storage = records × bytes × replication × retention; (5) divide by per-node throughput and add headroom.'] },
+          { h: 'Worked example: URL shortener', body: ['Assume 100M new URLs/day and 10× reads. Writes: 100M / 86,400 ≈ 1.2k QPS, peak ~3.5k QPS. Reads: ~12k QPS avg, ~35k peak. A 500-byte row × 100M = 50 GB/day raw, ×3 replication = 150 GB/day, ~55 TB/year.', 'At 5k QPS per stateless app server, ~8 servers cover peak reads with 1.5× headroom. One shard of Postgres or a KV store handles the write volume; caching handles reads. The point is not exactness — it is knowing which resource is scarce.'] },
+        ],
+        tradeoffs: {
+          headers: ['Resource', 'Bottleneck signal', 'Typical mitigation'],
+          rows: [
+            ['QPS / CPU', 'High request rate, stateless work', 'Horizontal scale, cache, async queues'],
+            ['Storage', 'Large payloads or long retention', 'Compression, tiering, TTL, sharding'],
+            ['Bandwidth', 'Media / cross-region traffic', 'CDN, regional replicas, delta sync'],
+            ['Connections', 'Long-lived sockets, fanout', 'Connection multiplexing, pub/sub, edge'],
+          ],
+        },
+        pitfalls: ['Forgetting peak factor and replication in storage estimates.', 'Confusing bits and bytes (bandwidth often measured in Gbps while storage is GB).'],
+        interviewLens: 'Say your assumptions clearly and round aggressively. Interviewers care that you can reason proportionally, not that you match a memorized answer.',
+        takeaways: ['Always compute avg and peak QPS, storage with replication, and server counts with headroom.', 'Estimate to find the bottleneck, then design around it.'],
+        quiz: [
+          { q: 'A service has 86.4M requests/day. What is the average QPS?', options: ['100', '1,000', '10,000', '86,400'], answer: 1, explain: '86.4M / 86,400 s = 1,000 QPS. Always divide daily totals by ~100k seconds.' },
+          { q: '100M records/day at 1 KB each, replicated 3×. How much raw storage per day?', options: ['100 GB', '300 GB', '1 TB', '3 TB'], answer: 1, explain: '100M × 1 KB = 100 GB/day; ×3 replicas = 300 GB/day.' },
+          { q: 'Why multiply average QPS by a peak factor?', options: ['To make the estimate look bigger', 'Because traffic is uneven and capacity must handle bursts', 'Because databases are slow', 'To account for replication'], answer: 1, explain: 'Capacity planning must cover peak load (often 2–5× average), plus headroom for failover and growth.' },
+        ],
+      },
+      {
+        id: 'availability',
+        title: 'Availability, SLI/SLO/SLA and error budgets',
+        minutes: 12,
+        oneLiner: 'Availability is a budget you spend deliberately, not a number you brag about.',
+        objectives: ['Compute downtime from nines', 'Distinguish SLI, SLO and SLA', 'Reason about high availability and failure domains'],
+        sections: [
+          { h: 'The math of nines', body: ['Availability = uptime / total time. 99% allows ~3.65 days downtime/year; 99.9% ≈ 8.76 hours/year; 99.99% ≈ 52.6 minutes/year; 99.999% ≈ 5.26 minutes/year.', 'Serial dependencies multiply: if a request needs 5 services each at 99.95%, combined availability ≈ 0.9995^5 ≈ 99.75% unless you add redundancy, graceful degradation or caching. Parallel redundancy with independent failures improves availability, but shared dependencies (one database, one DNS, one region) create correlated failure.'] },
+          { h: 'SLIs, SLOs, error budgets', body: ['An SLI is a measured indicator (request success rate, p99 latency). An SLO is the internal target (99.9% of requests succeed over 28 days). An SLA is a customer contract with penalties and is usually looser than the SLO.', 'Error budget = 1 − SLO. If you burn it too fast, freeze risky launches and focus on reliability; if you have budget left, ship faster. Burn-rate alerts (e.g., 14.4× over 1h) catch outages faster than static threshold alerts.'] },
+        ],
+        tradeoffs: {
+          headers: ['Technique', 'Benefit', 'Cost / risk'],
+          rows: [
+            ['Active-active multi-region', 'Low RTO, survive region loss', 'Conflict handling, data replication cost, complexity'],
+            ['Active-passive failover', 'Simpler consistency', 'RTO minutes, standby cost, failover testing'],
+            ['Graceful degradation', 'Core features survive dependency loss', 'Product decisions about what to drop'],
+          ],
+        },
+        pitfalls: ['Claiming 99.999% without explaining the failure domains and operations cost.', 'Measuring server uptime instead of user-facing success rate.'],
+        interviewLens: 'Tie availability targets to business impact and cost. Interviewers love "what do you do when the error budget is exhausted?"',
+        takeaways: ['Availability compounds across serial dependencies.', 'Use SLIs/SLOs/error budgets to make reliability tradeoffs concrete.'],
+        quiz: [
+          { q: 'How much downtime per year does 99.9% availability allow?', options: ['~3.65 days', '~8.76 hours', '~52.6 minutes', '~5.26 minutes'], answer: 1, explain: '0.1% of 525,600 minutes ≈ 525.6 minutes ≈ 8.76 hours.' },
+          { q: 'What is an error budget?', options: ['The budget for buying servers', '1 − SLO: the allowed amount of unreliability in a period', 'A type of database transaction', 'The cost of a failed deploy'], answer: 1, explain: 'Error budget = allowed unreliability derived from the SLO; it balances feature velocity with reliability work.' },
+          { q: 'Five serial services each 99.9% available with no redundancy give roughly:', options: ['99.9%', '99.5%', '95%', '99.99%'], answer: 1, explain: '0.999^5 ≈ 0.995, i.e., about 99.5% — lower than any individual service.' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'networking-edge',
+    title: 'Networking & Edge',
+    tagline: 'DNS, TLS, HTTP, load balancers, CDNs, gateways and rate limiting.',
+    icon: '🌐',
+    level: 'Core',
+    lessons: [
+      {
+        id: 'dns-tls-http',
+        title: 'DNS, TLS and HTTP/1.1 → HTTP/3',
+        minutes: 12,
+        oneLiner: 'Every request pays a network tax before it reaches your code.',
+        objectives: ['Trace a request from browser to origin', 'Explain how TLS and HTTP versions affect latency', 'Use connection reuse and edge termination correctly'],
+        sections: [
+          { h: 'From name to connection', body: ['DNS maps a hostname to IPs via recursive resolvers and cached records (TTL). Anycast routes users to the nearest PoP. GeoDNS or latency-based routing can steer regions, but DNS caching makes failover slow — don’t rely on DNS for fast failover.', 'TLS adds 1–2 RTTs for handshake unless resumed (session tickets, 0-RTT). Terminate TLS at the edge/LB so origins do less crypto work, and keep certificates short-lived and auto-rotated.'] },
+          { h: 'HTTP versions and connection reuse', body: ['HTTP/1.1 uses one request per connection at a time (pipelining is largely unused) → browsers open ~6 connections per host. HTTP/2 multiplexes streams over one TCP connection but suffers head-of-line blocking on packet loss. HTTP/3 runs over QUIC/UDP with independent streams and faster handshakes, especially on lossy mobile networks.', 'For APIs, use keep-alive connection pools, gzip/brotli compression, keep payloads small and cacheable, and prefer edge termination + origin keep-alive.'] },
+        ],
+        tradeoffs: { headers: ['Protocol', 'Strength', 'Caveat'], rows: [['HTTP/1.1', 'Simple, universal', 'Head-of-line per connection, many connections'], ['HTTP/2', 'Multiplexing, header compression', 'TCP packet loss blocks all streams'], ['HTTP/3 (QUIC)', 'Independent streams, fast handshake', 'UDP quirks, CPU cost, middlebox issues']] },
+        pitfalls: ['Assuming DNS TTL changes propagate instantly.', 'Ignoring TLS termination and connection pooling in latency budgets.'],
+        interviewLens: 'State where TLS terminates, whether connections are reused, and why HTTP/2 or 3 matters for your workload.',
+        takeaways: ['Network setup costs RTTs; cache, reuse connections and terminate TLS at the edge.', 'Pick HTTP version based on multiplexing and loss characteristics.'],
+        quiz: [
+          { q: 'Why is DNS a poor mechanism for fast failover?', options: ['DNS is encrypted', 'Resolvers and clients cache records for the TTL', 'DNS only supports IPv4', 'DNS uses TCP'], answer: 1, explain: 'Cached DNS records keep pointing clients at the old IP until TTL expiry; use anycast/LB health checks for fast failover.' },
+          { q: 'Which problem does HTTP/2 still share with HTTP/1.1 over TCP?', options: ['Lack of encryption', 'Head-of-line blocking on packet loss', 'No support for headers', 'Per-request TCP handshakes'], answer: 1, explain: 'HTTP/2 multiplexes streams over one TCP connection, so one lost packet stalls all streams until retransmitted; HTTP/3/QUIC fixes this.' },
+          { q: 'Where should TLS usually terminate in a large web system?', options: ['At the database', 'At the edge/CDN or load balancer', 'Only in the browser', 'At every backend service twice'], answer: 1, explain: 'Edge/LB termination offloads crypto, enables caching and keeps origin connections simple; re-encrypt inside the network if needed.' },
+        ],
+      },
+      {
+        id: 'load-balancing',
+        title: 'Load balancers and API gateways',
+        minutes: 12,
+        oneLiner: 'Load balancers spread traffic; API gateways centralize cross-cutting concerns.',
+        objectives: ['Compare L4 and L7 load balancing', 'Choose algorithms and health-check strategies', 'Know what belongs in an API gateway vs services'],
+        sections: [
+          { h: 'L4 vs L7 balancing', body: ['L4 (TCP/UDP) balances connections using IP/port; it is fast and protocol-agnostic but cannot route by URL or header. L7 (HTTP) terminates TLS, parses requests, supports path/header routing, retries, compression and sticky cookies at higher CPU cost.', 'Common algorithms: round robin (uniform), least connections (long-lived/variable work), consistent hashing (cache affinity, sharding), weighted (heterogeneous nodes), power-of-two choices (good default at scale). Health checks must distinguish liveness (process alive) from readiness (can serve traffic).'] },
+          { h: 'API gateway responsibilities', body: ['A gateway handles cross-cutting concerns: authentication, rate limits, quota, request validation, routing/versioning, response caching, observability and canary traffic splitting. Keep business logic out of the gateway so it does not become a distributed monolith bottleneck.', 'For internal service-to-service calls, use a service mesh or client-side load balancing with timeouts, retries with jitter, circuit breakers and bulkheads to prevent cascading failure.'] },
+        ],
+        tradeoffs: { headers: ['Choice', 'Use when', 'Risk'], rows: [['L4 LB', 'Raw TCP, extreme throughput, non-HTTP', 'No HTTP-aware routing or retries'], ['L7 LB / Gateway', 'HTTP routing, auth, rate limits', 'More CPU, can become a bottleneck'], ['Sticky sessions', 'Legacy stateful apps', 'Uneven load and failover pain; prefer stateless']] },
+        pitfalls: ['Retrying aggressively without jitter/limits → retry storms.', 'Health checks that only test the process, not dependencies.'],
+        interviewLens: 'Say whether your load balancer is L4 or L7, how it health-checks, and how you avoid sticky state.',
+        takeaways: ['Prefer stateless services behind L7 load balancers; centralize auth/quotas at the gateway.', 'Retries need backoff, jitter, budgets and idempotency.'],
+        quiz: [
+          { q: 'Which routing requires an L7 load balancer?', options: ['Balancing raw TCP connections by IP', 'Routing /api/v2 to a new service based on URL path', 'Forwarding UDP packets', 'Anycast IP advertisement'], answer: 1, explain: 'URL-path routing requires parsing HTTP, which is L7.' },
+          { q: 'What does the "power of two choices" algorithm do?', options: ['Picks two random servers and sends to the less loaded', 'Duplicates requests to two servers', 'Uses two load balancers', 'Splits traffic 50/50'], answer: 0, explain: 'Sampling two servers and choosing the least loaded gives strong balance with little coordination overhead.' },
+          { q: 'Where should business logic live?', options: ['In the API gateway', 'In the services behind the gateway', 'In the CDN', 'In the load balancer'], answer: 1, explain: 'Gateways handle cross-cutting concerns; business logic belongs in services to avoid coupling and scaling bottlenecks.' },
+        ],
+      },
+      {
+        id: 'cdn-rate-limit',
+        title: 'CDN, edge compute and rate limiting',
+        minutes: 13,
+        oneLiner: 'Push bytes and decisions to the edge; protect origins with fair, distributed limits.',
+        objectives: ['Design cache keys and invalidation at the CDN', 'Compare rate-limiting algorithms', 'Implement distributed limits with Redis/Lua or token buckets'],
+        sections: [
+          { h: 'CDN mechanics', body: ['A CDN caches responses at PoPs near users. Cache key = host + path + query + selected headers (Vary). Set long TTLs for immutable assets (content-hash filenames) and short TTLs or stale-while-revalidate for APIs. Use purge/versioned URLs to invalidate; design for cache hit ratio as an SLO.', 'Edge compute can handle auth/redirects/rate limits/A-B routing without origin round trips, but keep state minimal and beware consistency between edge nodes.'] },
+          { h: 'Rate-limiting algorithms', body: ['Token bucket allows bursts up to bucket size and refills at a fixed rate — great for APIs. Leaky bucket smooths output. Fixed window is simple but allows boundary bursts. Sliding window log/counter is more accurate with more memory/compute.', 'Distributed limiting: central Redis counter with atomic Lua/INCR+EXPIRE, or sharded local buckets with approximate global sync, or per-user quotas derived from API keys. Return 429 with Retry-After and rate-limit headers; fail open or closed depending on abuse risk.'] },
+        ],
+        tradeoffs: { headers: ['Algorithm', 'Burst behavior', 'Memory / accuracy'], rows: [['Token bucket', 'Allows controlled bursts', 'Constant memory, accurate'], ['Leaky bucket', 'Smooths traffic', 'Constant memory'], ['Fixed window', 'Boundary burst up to 2×', 'Simplest, approximate'], ['Sliding window', 'Smooth', 'More memory or approximation']] },
+        pitfalls: ['Caching personalized responses without Vary/user key → data leaks.', 'Local per-node rate limits let users multiply limits across N nodes.'],
+        interviewLens: 'Specify cache key, TTL, invalidation, and whether your limiter is per-user, per-IP or per-tenant, and what happens on Redis failure.',
+        takeaways: ['Cache immutable assets aggressively; personalize carefully and correctly.', 'Token bucket + Redis atomic ops is the standard API rate limiter.'],
+        quiz: [
+          { q: 'Which cache header allows serving stale content while revalidating in the background?', options: ['Cache-Control: no-store', 'stale-while-revalidate', 'Vary: *', 'Pragma: no-cache'], answer: 1, explain: 'stale-while-revalidate serves cached content immediately while refreshing asynchronously, improving latency.' },
+          { q: 'Which limiter allows controlled bursts then steady rate?', options: ['Fixed window', 'Token bucket', 'Sliding log', 'Leaky bucket'], answer: 1, explain: 'Token bucket accumulates tokens up to capacity, so bursts up to bucket size are allowed, followed by refill-rate throughput.' },
+          { q: 'Main risk of caching personalized pages at a CDN without proper keys?', options: ['Slower origin', 'Serving user A’s private data to user B', 'Higher TLS cost', 'Broken HTTP/3'], answer: 1, explain: 'Shared caches must include identity/Vary in the cache key or bypass caching for private responses.' },
+        ],
+      },
+    ],
+  },
+];

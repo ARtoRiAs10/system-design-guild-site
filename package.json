@@ -1,0 +1,13 @@
+{
+  "name": "system-design-guild",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gamified, zero-dependency static platform for learning system design in depth.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "validate": "node --test tests/content.test.mjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "engines": { "node": ">=20" }
+}
